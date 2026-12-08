@@ -26,13 +26,13 @@ import { DATA, GATED, HISTORY, OUT } from "./lib/paths";
 import { CHAIN as CHAIN_CONFIG } from "../src/lib/chain";
 import { readJson } from "./lib/store";
 import { parseOrbitMap } from "./fetch/llama-chains";
-import { reversedDrops } from "../src/lib/series-gaps";
+import { reversedDrops, sumLevelSeries } from "../src/lib/series-gaps";
 import { computeOnchain, onchainSupply, parseStablecoinMap, stablecoinSummary, type OnchainStore } from "../src/lib/onchain";
 import { TRACTION_RULES } from "../src/lib/traction";
 import { higherTier, onchainTier } from "../src/lib/tier";
 import { guardToken } from "../src/lib/token-guard";
 import { EXTRA_TVL_KEYS, type ExtraTvlKey, type LlamaMethodology, type MorphoTotalsRow, type NewlyDetected, type SeriesMap, type StablecoinRecord, type TokenDexRecord, type TokenMetaRecord, type TokenSnapRow } from "../src/lib/history-types";
-import { describeGap, sourceGap, type SourceGap } from "../src/lib/accuracy";
+import { describeGap, sameDayReading, sourceGap, type SourceGap } from "../src/lib/accuracy";
 import { auditedBy, computeMetricFlags, computeSectorMetrics, computeSourceMetrics, OVERVIEW_KEYS, type MarketNow, type OverviewKey, type SectorInputStore, type SourceStore } from "../src/lib/sector-inputs";
 import { parseGeckoDexMap } from "../src/lib/venues";
 import type { GeckoVenueRecord, LlamaHack, MorphoVaultsFile, YieldPoolsFile } from "../src/lib/history-types";
@@ -392,8 +392,15 @@ function main() {
       // One source per number: Morpho's own API is primary for its deposits, DefiLlama is the cross-check.
       const { borrowedLlama, ...kept } = sm;
       if (kept.lendingSupply && kept.deposited && kept.borrowed && borrowedLlama && p.live?.tvl != null) {
-        sourceGaps.push(sourceGap(p.name, "total deposited", true, { source: "Morpho API", value: kept.deposited.v, asOf: kept.deposited.asOf as DateStr }, { source: "DefiLlama TVL plus borrowed", value: p.live.tvl + borrowedLlama.v, asOf: p.live.asOf as DateStr }));
-        sourceGaps.push(sourceGap(p.name, "borrowed", false, { source: "Morpho API", value: kept.borrowed.v, asOf: kept.borrowed.asOf as DateStr }, { source: "DefiLlama", value: borrowedLlama.v, asOf: borrowedLlama.asOf as DateStr }));
+        // Compare on the Morpho reading's own day where DefiLlama has it (src/lib/accuracy.ts, sameDayReading).
+        const slugs = slugsOf.get(p.name) ?? [];
+        const day = kept.deposited.asOf as DateStr;
+        const llamaTvl = projectSeries(slugs, history.store).tvl;
+        const llamaBorrowed = sumLevelSeries(slugs.map((s) => history.sector.extras.borrowed[s] ?? []).filter((x) => x.length));
+        const deposited = sameDayReading(day, [llamaTvl, llamaBorrowed], { value: p.live.tvl + borrowedLlama.v, asOf: p.live.asOf as DateStr });
+        const borrowed = sameDayReading(kept.borrowed.asOf as DateStr, [llamaBorrowed], { value: borrowedLlama.v, asOf: borrowedLlama.asOf as DateStr });
+        sourceGaps.push(sourceGap(p.name, "total deposited", true, { source: "Morpho API", value: kept.deposited.v, asOf: day }, { source: "DefiLlama TVL plus borrowed", value: deposited.value, asOf: deposited.asOf }));
+        sourceGaps.push(sourceGap(p.name, "borrowed", false, { source: "Morpho API", value: kept.borrowed.v, asOf: kept.borrowed.asOf as DateStr }, { source: "DefiLlama", value: borrowed.value, asOf: borrowed.asOf }));
       }
       p.sectorMetrics = Object.keys(kept).length ? kept : undefined;
       if (p.metricFlags && !Object.keys(p.metricFlags).length) p.metricFlags = undefined;

@@ -38,9 +38,8 @@ describe.skipIf(!HAS_HISTORY)("Morpho pop-up", () => {
     const sm = morpho.sectorMetrics!;
     expect(by("deposited").value).toBe(sm.lendingSupply.v + sm.collateral.v);
     expect(by("deposited").value!).toBeGreaterThan(by("tvl").value!);
-    // Deposits minus borrowed lands near DefiLlama's TVL, which is the same idea from another source.
-    const implied = by("deposited").value! - by("borrowed").value!;
-    expect(Math.abs(implied - by("tvl").value!) / by("tvl").value!).toBeLessThan(0.1);
+    // How close this lands to DefiLlama's TVL is the build's same-day source gap check (scripts/build-data.ts,
+    // tests/accuracy.test.ts). Comparing it here against TVL from another day failed the refresh on market moves alone.
   });
 
   it("shows utilization as borrowed over lending supply", () => {
